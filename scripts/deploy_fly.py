@@ -74,7 +74,7 @@ def remote(machine_id, *args):
     def keep_awake():
         # Exec activity does not count as HTTP traffic for Fly's idle auto-stop.
         try:
-            with urlopen(ORIGIN + "/", timeout=10): pass
+            with urlopen(ORIGIN + "/health", timeout=5): pass
         except Exception: pass
     keep_awake()
     source = gzip.compress((ROOT / "scripts/fly_sqlite_guard.py").read_bytes())
@@ -137,8 +137,8 @@ def configuration(original, sha, model):
         raise RuntimeError("Saved configuration does not preserve the data mount")
     groups = list(config.get("processes", {})) or ["app"]
     if len(groups) != 1: raise RuntimeError("Multiple process groups need a reviewed deployment plan")
-    # Initialize additive tables once before workers import the application in parallel.
-    command = f'python -c "import app" && exec gunicorn --bind 0.0.0.0:{port} --workers 2 --timeout 150 app:app'
+    # Share the application across two request threads on the 256 MiB household machine.
+    command = f'python -c "import app" && exec gunicorn --bind 0.0.0.0:{port} --workers 1 --threads 2 --timeout 150 app:app'
     config["processes"] = {groups[0]: shlex.join(["sh", "-c", command])}
     config["env"] = dict(config.get("env", {}), PORT=str(port), RELEASE_COMMIT=sha,
         HOUSEHOLD_TIMEZONE=config.get("env", {}).get("HOUSEHOLD_TIMEZONE", "Europe/Bucharest"),
