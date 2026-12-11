@@ -11,10 +11,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Mic
-import androidx.compose.material.icons.outlined.Send
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -22,6 +22,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -32,6 +33,7 @@ import org.json.JSONObject
 @Composable
 fun ChatScreen(vm: MealViewModel) {
     val context = LocalContext.current
+    val view = LocalView.current
     val owner = LocalLifecycleOwner.current
     val list = rememberLazyListState()
     var input by rememberSaveable { mutableStateOf("") }
@@ -56,6 +58,11 @@ fun ChatScreen(vm: MealViewModel) {
             owner.lifecycle.removeObserver(observer)
             voice.close()
         }
+    }
+    DisposableEffect(view, voice.active) {
+        val wasKeepingScreenOn = view.keepScreenOn
+        if (voice.active) view.keepScreenOn = true
+        onDispose { view.keepScreenOn = wasKeepingScreenOn }
     }
     BackHandler { if (!vm.busy) vm.closeChat() }
 
@@ -127,7 +134,7 @@ fun ChatScreen(vm: MealViewModel) {
                 vm.sendChat(input, photo)
                 input = ""
                 photo = null
-            }, enabled = !vm.busy && (input.isNotBlank() || photo != null)) { Icon(Icons.Outlined.Send, "Send message") }
+            }, enabled = !vm.busy && (input.isNotBlank() || photo != null)) { Icon(Icons.AutoMirrored.Outlined.Send, "Send message") }
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.padding(bottom = 8.dp)) {

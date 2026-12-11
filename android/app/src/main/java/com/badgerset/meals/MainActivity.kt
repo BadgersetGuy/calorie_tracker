@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -72,7 +73,7 @@ fun MealApp(vm: MealViewModel = viewModel()) {
                 title = { Text("ChatGPT · ${vm.currentProfile?.optString("username").orEmpty()}") },
                 navigationIcon = {
                     IconButton(onClick = vm::closeChat, enabled = !vm.busy) {
-                        Icon(Icons.Outlined.ArrowBack, "Back")
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back")
                     }
                 }
             )
