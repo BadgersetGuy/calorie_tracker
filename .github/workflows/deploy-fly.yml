@@ -31,7 +31,7 @@ jobs:
           python-version: '3.12'
       - uses: superfly/flyctl-actions/setup-flyctl@master
         with:
-          version: '0.5.6'
+          version: '0.5.31'
       - run: pip install tomli-w==1.2.0 mcp==2.3.0
       - name: Back up, deploy, and verify without publishing private data
         run: python scripts/deploy_fly.py

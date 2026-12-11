@@ -459,6 +459,8 @@ def user_targets(user_id):
 
 from mobile_api import register_mobile_api
 MobileMealDetails = register_mobile_api(app, db, User, Meal)
+from mcp_oauth import register_mcp_oauth
+register_mcp_oauth(app, db)
 from mcp_bridge import register_mcp
 register_mcp(app)
 

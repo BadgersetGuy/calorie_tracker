@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "everyday-meals",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Control the private household meal diary from chat.",
   "author": {"name": "BadgersetGuy"},
   "extensions": {
@@ -9,7 +9,7 @@
       "interface": {
         "displayName": "Everyday Meals",
         "shortDescription": "Your household meal diary",
-        "longDescription": "Collect ingredients while cooking, then log portions. Log, clarify, edit and copy meals for either household profile. Read calorie/macronutrient totals, meal timing, dietary-pattern scores, history and body weight; find rotating meal ideas. Connect to the existing Fly backend with the separate household token.",
+        "longDescription": "Collect ingredients while cooking, then log portions. Log, clarify, edit and copy meals for either household profile. Read calorie/macronutrient totals, meal timing, dietary-pattern scores, history and body weight; find rotating meal ideas. Authorize access on the Everyday Meals sign-in page.",
         "developerName": "BadgersetGuy",
         "category": "Productivity",
         "logo": "assets/icon.svg",

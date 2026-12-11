@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Connect Everyday Meals to ChatGPT</title>
+</head>
+<body>
+  <main>
+    <h1>Connect Everyday Meals to ChatGPT</h1>
+    <p>ChatGPT will be able to read and update meals, targets, and weights for both household profiles.</p>
+    {% if problem %}<p role="alert">{{ problem }}</p>{% endif %}
+    <form method="post">
+      <input type="hidden" name="proof" value="{{ proof }}">
+      <p><label for="household-token">Household access code</label>
+      <input id="household-token" type="password" name="household_token" autocomplete="current-password" maxlength="512"></p>
+      <button type="submit" name="decision" value="allow">Connect</button>
+      <button type="submit" name="decision" value="deny">Cancel</button>
+    </form>
+  </main>
+</body>
+</html>

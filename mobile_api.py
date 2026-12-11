@@ -7,7 +7,7 @@ import json
 import os
 import uuid
 
-from flask import Blueprint, jsonify, request, Response
+from flask import Blueprint, g, jsonify, request, Response
 from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import defer
@@ -17,6 +17,7 @@ import meal_timing
 import meal_suggestions
 from photo_inputs import photo_from_request
 from media_previews import photo_bytes
+from mcp_oauth import PUBLIC_ROUTES, challenge, trusted_access
 
 
 def register_mobile_api(app, db, User, Meal):
@@ -78,7 +79,7 @@ def register_mobile_api(app, db, User, Meal):
     def mobile_auth():
         # With a household token configured protect legacy endpoints too: otherwise they
         # would bypass authentication and still expose the same meals.
-        if request.path in ("/health", "/", "/openapi.json"):
+        if request.path in ("/health", "/", "/openapi.json") or request.path in PUBLIC_ROUTES:
             return None
         token = os.getenv("MOBILE_API_TOKEN", "")
         if not token:
@@ -86,6 +87,11 @@ def register_mobile_api(app, db, User, Meal):
                 return jsonify(error="Android access is not configured on the server"), 503
             return None
         provided = request.headers.get("Authorization", "")
+        if request.path == "/mcp":
+            if hmac.compare_digest(provided.encode(), ("Bearer " + token).encode()) or trusted_access(provided):
+                g.meal_tool_authorization = "Bearer " + token
+                return None
+            return jsonify(error="Connect the household diary first"), 401, {"WWW-Authenticate": challenge()}
         if not hmac.compare_digest(provided, "Bearer " + token):
             return jsonify(error="Connect with your household access token"), 401
 

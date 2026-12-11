@@ -167,11 +167,13 @@ def wait_for_release(machine_id, volume, sha):
     raise RuntimeError("Public health did not confirm the deployed revision")
 
 def main():
-    if not os.getenv("FLY_API_TOKEN"): raise RuntimeError("FLY_API_TOKEN is required")
+    fly_token = os.getenv("FLY_API_TOKEN", "").strip()
+    if not fly_token: raise RuntimeError("FLY_API_TOKEN is required")
+    os.environ["FLY_API_TOKEN"] = fly_token
     household_token = os.getenv("MOBILE_API_TOKEN", "").strip()
     if len(household_token) < 32:
         raise RuntimeError("Add a separate MOBILE_API_TOKEN repository Actions secret with at least 32 random characters")
-    if household_token == os.environ["FLY_API_TOKEN"].strip():
+    if household_token == fly_token:
         raise RuntimeError("MOBILE_API_TOKEN must differ from the Fly deployment credential")
     sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     machine, volume = primary(machines())

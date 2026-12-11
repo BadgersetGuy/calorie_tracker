@@ -26,7 +26,7 @@ assert mcp["$schema"] == "https://agent-plugins.org/schemas/1.0.0/mcp.schema.jso
 server = mcp["mcpServers"]["meal-diary"]
 assert server["type"] == "streamable-http"
 assert server["url"] == "https://calorie-tracker-billowing-rain-2129.fly.dev/mcp"
-assert server["extensions"]["com.openai"]["auth"] == dict(type="api_key", headerScheme="bearer")
+assert server["extensions"]["com.openai"]["auth"] == dict(type="oauth", client=dict(mode="dcr"))
 for skill in source.glob("skills/*/SKILL.md"):
     text = skill.read_text()
     assert text.startswith("---\n")

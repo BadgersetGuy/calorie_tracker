@@ -8,7 +8,7 @@ description: Use when the user wants to log, retrieve, correct or reuse actual h
 Use the connected meal-diary MCP tools, which share the Android app's records. A skill
 alone does not establish a connection. If these tools are absent, say the plugin needs
 installation/connection; never claim a diary read or write occurred. The household token
-belongs in the host's private connection settings. Never ask for it in chat, print it,
+belongs on the Everyday Meals sign-in page. Never ask for it in chat, print it,
 or use the Fly deployment credential for diary access.
 
 ## Person, date and evidence
