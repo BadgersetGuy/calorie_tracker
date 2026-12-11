@@ -8,7 +8,7 @@ description: Use when the user wants to log, retrieve, correct or reuse actual h
 Use the connected meal-diary MCP tools, which share the Android app's records. A skill
 alone does not establish a connection. If these tools are absent, say the plugin needs
 installation/connection; never claim a diary read or write occurred. The household token
-belongs in the host's private connection settings. Never ask for it in chat, print it,
+belongs on the Everyday Meals sign-in page. Never ask for it in chat, print it,
 or use the Fly deployment credential for diary access.
 
 ## Person, date and evidence
@@ -45,6 +45,23 @@ pass the bytes directly to the MCP creation tool through tool orchestration; avo
 image bytes into chat. Never fabricate base64, file IDs or download links. If attachment
 bytes/references are unavailable in the current host, explain that limitation before
 claiming a photo was stored. Verify has_photo in the saved response.
+
+## Cook by conversation
+
+- When the user says what they just added while cooking, use the open cooking draft for
+  the intended profile. Start one if there is none; choose or ask which dish when several
+  are active. A draft can begin with several ingredients, and stays available between chats.
+- Store the quantities and units as reported, including volume and household measures.
+  Use null for an unknown amount. To add or correct ingredients, use the current draft
+  revision and send the full revised list, preserving unchanged entries. Distinguish an
+  additional amount from a corrected total. Read the draft again after a conflict.
+- Use finish cooking when asked for nutrition or when the dish is complete. It estimates
+  the whole dish without writing to the food log. Answer its clarification or update the
+  draft if the user adds more. Save only when asked to log food. Confirm the eater, amount
+  and eating time if ambiguous. Use portion_percent for a share of the dish. To log
+  cooked grams as a share, ask for the full cooked weight if unknown. Use no percentage
+  only for a whole dish. Report exactly what the save operation confirms.
+- Discard an unfinished draft only at the user's request.
 
 ## Correct and reuse
 

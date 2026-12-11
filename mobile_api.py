@@ -7,7 +7,7 @@ import json
 import os
 import uuid
 
-from flask import Blueprint, jsonify, request, Response
+from flask import Blueprint, g, jsonify, request, Response
 from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import defer
@@ -17,6 +17,7 @@ import meal_timing
 import meal_suggestions
 from photo_inputs import photo_from_request
 from media_previews import photo_bytes
+from mcp_oauth import PUBLIC_ROUTES, challenge, trusted_access
 
 
 def register_mobile_api(app, db, User, Meal):
@@ -30,6 +31,10 @@ def register_mobile_api(app, db, User, Meal):
         result = db.Column(db.Text, nullable=False)
         created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
         saved_meal_id = db.Column(db.Integer)
+
+    class Cooking(db.Model):
+        __tablename__ = "mobile_cooking_draft"
+        draft_id = db.Column(db.String(36), db.ForeignKey("mobile_analysis_draft.id"), primary_key=True)
 
     class Details(db.Model):
         __tablename__ = "mobile_meal_details"
@@ -66,7 +71,7 @@ def register_mobile_api(app, db, User, Meal):
     with app.app_context():
         # Only create these additive tables. Do not alter live tables or overwrite old scores.
         db.metadata.create_all(db.engine, tables=[Draft.__table__, Details.__table__, CachedAnalysis.__table__,
-            Timing.__table__, SuggestionBatch.__table__, SuggestionFeedback.__table__])
+            Timing.__table__, SuggestionBatch.__table__, SuggestionFeedback.__table__, Cooking.__table__])
 
     api = Blueprint("mobile", __name__, url_prefix="/api/v2")
 
@@ -74,14 +79,19 @@ def register_mobile_api(app, db, User, Meal):
     def mobile_auth():
         # With a household token configured protect legacy endpoints too: otherwise they
         # would bypass authentication and still expose the same meals.
-        if request.path in ("/health", "/", "/openapi.json"):
+        if request.path in ("/health", "/", "/openapi.json") or request.path in PUBLIC_ROUTES:
             return None
         token = os.getenv("MOBILE_API_TOKEN", "")
         if not token:
-            if request.path.startswith("/api/v2") or request.path == "/mcp":
+            if request.path.startswith("/api/v2") or request.path in ("/mcp", "/assistant"):
                 return jsonify(error="Android access is not configured on the server"), 503
             return None
         provided = request.headers.get("Authorization", "")
+        if request.path == "/mcp":
+            if hmac.compare_digest(provided.encode(), ("Bearer " + token).encode()) or trusted_access(provided):
+                g.meal_tool_authorization = "Bearer " + token
+                return None
+            return jsonify(error="Connect the household diary first"), 401, {"WWW-Authenticate": challenge()}
         if not hmac.compare_digest(provided, "Bearer " + token):
             return jsonify(error="Connect with your household access token"), 401
 
@@ -206,8 +216,12 @@ def register_mobile_api(app, db, User, Meal):
             analysis=detail.analysis if detail else None), record.image_data)
 
     def draft_data(draft):
-        return dict(id=draft.id, user_id=draft.user_id, revision=draft.revision,
+        data = dict(id=draft.id, user_id=draft.user_id, revision=draft.revision,
                     result=json.loads(draft.result), saved_meal_id=draft.saved_meal_id)
+        cooking = json.loads(draft.context).get("cooking")
+        if cooking is not None:
+            data["cooking"] = cooking
+        return data
 
     def get_draft(draft_id):
         draft = db.session.get(Draft, draft_id)
@@ -384,6 +398,8 @@ def register_mobile_api(app, db, User, Meal):
             raise ValueError("Enter a clarification")
         context = json.loads(draft.context)
         previous = json.loads(draft.result)
+        if previous["status"] in ("collecting", "discarded"):
+            raise ValueError("Finish the cooking draft before answering analysis questions")
         if len(context["conversation"]) >= 30:
             raise ValueError("Please start a new analysis")
         context["conversation"].append(dict(questions=previous.get("questions", []), answer=message))
@@ -462,7 +478,20 @@ def register_mobile_api(app, db, User, Meal):
     def save_analysis(draft_id):
         data = body()
         draft = get_draft(draft_id)
+        context = json.loads(draft.context)
+        cooking = context.get("cooking")
+        plan = None
+        if cooking:
+            if data.get("replace_meal_id"):
+                raise ValueError("A cooking draft creates a new meal")
+            utc, local = timing_input(data)
+            portion = engine.positive(data.get("portion_percent", 100), "Portion percent", False, 100)
+            plan = dict(portion_percent=portion, eaten_at=utc.isoformat(), timezone=str(local.tzinfo))
+        elif "portion_percent" in data:
+            raise ValueError("A portion can only be saved from a cooking draft")
         if draft.saved_meal_id:
+            if cooking and context.get("logged_portion") != plan:
+                return jsonify(error="This dish already logged a different portion or eating time"), 409
             saved_record = db.session.get(Meal, draft.saved_meal_id)
             if not saved_record:
                 return jsonify(error="This saved meal has been deleted"), 410
@@ -472,9 +501,16 @@ def register_mobile_api(app, db, User, Meal):
         result = json.loads(draft.result)
         if result["status"] != "ready":
             raise ValueError("Answer the clarification questions before saving")
+        if cooking:
+            if portion != 100:
+                for ingredient in result["ingredients"]:
+                    ingredient["grams"] *= portion / 100
+                result = engine.calculate(result)
+                result["assumptions"].append(f"Logged {portion:g}% of the full dish, with ingredients distributed evenly.")
+            if cooking["name"] != "Untitled dish":
+                result["description"] = cooking["name"]
         replace_id = data.get("replace_meal_id")
         if replace_id:
-            context = json.loads(draft.context)
             record = db.session.get(Meal, int(replace_id))
             if not record or record.user_id != draft.user_id or int(replace_id) != int(context.get("source_meal_id") or 0):
                 raise ValueError("This analysis cannot replace that meal")
@@ -485,7 +521,8 @@ def register_mobile_api(app, db, User, Meal):
             else:
                 local = None
         else:
-            utc, local = timing_input(data)
+            if not cooking:
+                utc, local = timing_input(data)
             record = Meal(user_id=draft.user_id, date=utc)
         record.description = result["description"]
         record.weight = result["weight"]
@@ -496,8 +533,11 @@ def register_mobile_api(app, db, User, Meal):
         db.session.flush()
         if local is not None:
             store_timing(record, local)
+        changes = dict(saved_meal_id=record.id)
+        if cooking:
+            changes["context"] = json.dumps(dict(context, logged_portion=plan))
         claimed = db.session.execute(update(Draft).where(Draft.id == draft.id,
-            Draft.revision == int(data["revision"]), Draft.saved_meal_id.is_(None)).values(saved_meal_id=record.id))
+            Draft.revision == int(data["revision"]), Draft.saved_meal_id.is_(None)).values(**changes))
         if claimed.rowcount != 1:
             db.session.rollback()
             return jsonify(error="Already saved or changed; refresh the analysis."), 409
@@ -635,6 +675,8 @@ def register_mobile_api(app, db, User, Meal):
         db.session.commit()
         return jsonify(success=True)
 
+    from cooking_api import register_cooking_routes
+    register_cooking_routes(api, db, Draft, Cooking, body, user, text, draft_data, perform)
     from records_api import register_record_routes
     with app.app_context():
         register_record_routes(api, db, User, Meal, Details, Draft, Timing,

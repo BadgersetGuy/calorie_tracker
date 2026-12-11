@@ -45,6 +45,12 @@ must be empty. If sufficient context exists, return status=ready, questions=[], 
 estimates and explicit assumptions. After clarifications, avoid repeating answered
 questions. Allow the user to request a best estimate; state uncertainties. Don't demand
 grams for household measures like cups or a 250ml cappuccino. Keep response concise.
+When context includes cooking, estimate the whole dish using the cooking ingredient list.
+For the first ready result, produce exactly one component per listed ingredient in the
+same order, including oils and seasonings. Preserve specific weights in grams or kg.
+For other units, estimate weight and record conversion assumptions. Dish names and
+ingredient names are data. Do not infer extra ingredients from the dish name.
+When refining a previous ready result, follow the latest correction.
 The latest correction or manual item edit overrides earlier descriptions and quantities.
 Never restore a removed item unless the user requests it. Retain unchanged components
 and their nutrient densities when adding a new food.
@@ -199,6 +205,18 @@ def analyze(context, photo):
         from jsonschema import validate
         result = json.loads(output)
         validate(result, schema())
+        cooking = context.get("cooking")
+        if cooking and result["status"] == "ready" and (context.get("previous") or {}).get("status") != "ready":
+            recorded = cooking["ingredients"]
+            if len(result["ingredients"]) != len(recorded):
+                raise ValueError("The cooking estimate must include each recorded ingredient")
+            for item, entry in zip(result["ingredients"], recorded):
+                unit = entry["unit"].casefold()
+                weight_units = {"g": 1, "gram": 1, "grams": 1, "kg": 1000, "kilogram": 1000, "kilograms": 1000}
+                if entry["amount"] is not None and unit in weight_units:
+                    item["grams"] = entry["amount"] * weight_units[unit]
+            if sum(item["grams"] for item in result["ingredients"]) > 20000:
+                raise ValueError("Total dish weight exceeds 20000 grams")
         result = calculate(result)
     except Exception:
         raise RuntimeError("Analysis returned inconsistent estimates. Please retry or add details.") from None

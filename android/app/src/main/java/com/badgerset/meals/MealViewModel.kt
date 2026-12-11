@@ -57,6 +57,8 @@ private class TokenVault {
     }.getOrDefault("")
 }
 
+data class ChatMessage(val role: String, val text: String, val photoMealId: Int? = null, val hasAttachment: Boolean = false)
+
 class MealViewModel(application: Application) : AndroidViewModel(application) {
     private data class MealPage(val meals: List<JSONObject>, val total: Int, val loadedAt: Long, val summary: JSONObject? = null)
     private data class PhotoEntry(val bitmap: Bitmap, val loadedAt: Long)
@@ -84,6 +86,11 @@ class MealViewModel(application: Application) : AndroidViewModel(application) {
     var error by mutableStateOf<String?>(null)
     var notice by mutableStateOf<String?>(null)
     var tab by mutableIntStateOf(0)
+    var chatMessages by mutableStateOf(emptyList<ChatMessage>())
+        private set
+    var cookingDrafts by mutableStateOf(emptyList<JSONObject>())
+        private set
+    private var chatReturnTab = 0
     var profiles by mutableStateOf(emptyList<JSONObject>())
     var profileId by mutableIntStateOf(prefs.getInt("profile", 0))
     var meals by mutableStateOf(emptyList<JSONObject>())
@@ -117,9 +124,9 @@ class MealViewModel(application: Application) : AndroidViewModel(application) {
         .putString("photo", photoUri?.toString()).putInt("editSource", editSource).putString("eatenAt", eatenAt.toString()).putString("eatingTimezone", eatingTimezone).apply() }
     fun rememberCamera(uri: Uri) { cameraUri = uri; prefs.edit().putString("camera", uri.toString()).apply() }
 
-    private suspend fun api(path: String, method: String = "GET", data: JSONObject? = null): String = withContext(Dispatchers.IO) {
+    private suspend fun api(path: String, method: String = "GET", data: JSONObject? = null, prefix: String = "/api/v2"): String = withContext(Dispatchers.IO) {
         val base = server.trim().trimEnd('/')
-        val url = URL(base + "/api/v2" + path)
+        val url = URL(base + prefix + path)
         require(url.protocol == "https" && url.userInfo == null) { "Use a secure HTTPS server address" }
         val connection = url.openConnection() as HttpURLConnection
         try {
@@ -182,7 +189,7 @@ class MealViewModel(application: Application) : AndroidViewModel(application) {
     }
     private suspend fun loadMeals() {
         if (profileId == 0) { meals = emptyList(); return }
-        if (tab == 1) return
+        if (tab == 1 || tab == 5) return
         if (tab == 4) { loadTrends(); return }
         if (tab == 3) { loadIdeas(); ideaPages[profileId] = ideas!! to System.currentTimeMillis(); return }
         val key = pageKey()
@@ -205,7 +212,7 @@ class MealViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun refresh() = refreshMeals(true)
     private fun refreshMeals(force: Boolean) {
-        if (busy || profileId == 0 || tab == 1) return
+        if (busy || profileId == 0 || tab == 1 || tab == 5) return
         readJob?.cancel(); loading = false
         val generation = ++readGeneration
         val key = pageKey()
@@ -241,14 +248,62 @@ class MealViewModel(application: Application) : AndroidViewModel(application) {
         readJob?.cancel(); loading = false
         tab = value; refreshMeals(false)
     } }
+    fun openChat() {
+        if (busy || profileId == 0 || tab == 5) return
+        chatReturnTab = tab
+        navigate(5)
+        work { loadCookingDrafts() }
+    }
+
+    fun closeChat() {
+        if (!busy) navigate(chatReturnTab)
+    }
+
+    private suspend fun loadCookingDrafts() {
+        cookingDrafts = JSONObject(api("/cooking?user_id=$profileId")).getJSONArray("drafts").objects()
+    }
+
+    fun sendChat(message: String, photo: Uri?) = work {
+        require(message.isNotBlank() || photo != null) { "Enter a message or attach a photo" }
+        val text = message.trim().ifBlank { "Here is a photo." }
+        val history = JSONArray()
+        chatMessages.takeLast(12).forEach { entry ->
+            history.put(JSONObject().put("role", entry.role).put("text", entry.text))
+        }
+        val data = JSONObject().put("user_id", profileId).put("turn_id", UUID.randomUUID().toString())
+            .put("text", text).put("history", history).put("timezone", ZoneId.systemDefault().id)
+        encodedPhoto(photo)?.let { data.put("image_data", it) }
+        chatMessages = (chatMessages + ChatMessage("user", text, hasAttachment = photo != null)).takeLast(50)
+        val reply = try {
+            JSONObject(api("/assistant", "POST", data, prefix = ""))
+        } finally {
+            // A timed-out conversation may already have updated the server.
+            invalidateMeals()
+            runCatching { loadCookingDrafts() }
+        }
+        chatMessages = (chatMessages + ChatMessage("assistant", reply.getString("reply"),
+            reply.optInt("photo_meal_id").takeIf { it > 0 })).takeLast(50)
+        if ((reply.optJSONArray("changed")?.length() ?: 0) > 0) {
+            clearPhotos()
+            runCatching { profiles = JSONArray(api("/profiles")).objects() }
+        }
+    }
+
+    private fun clearChat() {
+        chatMessages = emptyList()
+        cookingDrafts = emptyList()
+    }
+
     fun selectProfile(id: Int) {
         if (busy || draft != null || editSource != 0) { error = "Save or discard your current analysis before switching profiles."; return }
+        if (id != profileId) clearChat()
         profileId = id; ideas = null; meals = emptyList(); weightRecords = emptyList(); daySummary = null; trends = null
         prefs.edit().putInt("profile", id).apply(); refreshMeals(false)
     }
     fun createProfile(name: String) = work {
         require(draft == null && editSource == 0) { "Save or discard the current analysis before creating a profile." }
         val record = JSONObject(api("/profiles", "POST", JSONObject().put("username", name)))
+        clearChat()
         profiles = profiles + record; profileId = record.getInt("id"); meals = emptyList(); weightRecords = emptyList(); ideas = null; loadMeals()
     }
     fun setHistory(date: LocalDate) { if (!busy) { historyAll = false; historyDate = date; refresh() } }
@@ -327,8 +382,8 @@ class MealViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun changePhoto(uri: Uri?) { if (!busy) { photoUri = uri; persistEntry() } }
 
-    private suspend fun encodedPhoto(): String? = withContext(Dispatchers.IO) {
-        val uri = photoUri ?: return@withContext null
+    private suspend fun encodedPhoto(uri: Uri? = photoUri): String? = withContext(Dispatchers.IO) {
+        if (uri == null) return@withContext null
         val resolver = getApplication<Application>().contentResolver
         val bitmap = if (android.os.Build.VERSION.SDK_INT >= 28) {
             ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, uri)) { decoder, info, _ ->
@@ -498,6 +553,7 @@ class MealViewModel(application: Application) : AndroidViewModel(application) {
         persistEntry(); tab = 1
     }
     fun disconnect() {
+        clearChat()
         if (busy) return
         connected = false; daySummary = null; trends = null; token = ""; profiles = emptyList(); meals = emptyList(); weightRecords = emptyList(); mealDetail = null; ideas = null
         readJob?.cancel(); loading = false; pages.clear(); ideaPages.clear(); trendPages.clear(); clearPhotos()

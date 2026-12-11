@@ -22,6 +22,11 @@ WRITE_MEAL = obj(dict(user_id=I, request_key=UUID, description=S, weight=N, tota
 EDIT_MEAL = copy.deepcopy(WRITE_MEAL)
 EDIT_MEAL["properties"]["revision"] = dict(type="string", description="Revision returned by the latest meal retrieval")
 EDIT_MEAL["required"] = ["revision"]
+COOKING_ITEMS = dict(type="array", maxItems=40, items=obj(dict(
+    name=dict(type="string", maxLength=120),
+    amount=dict(type=["number", "null"], exclusiveMinimum=0, maximum=20000),
+    unit=dict(type="string", maxLength=32)), ["name", "amount", "unit"]))
+COOKING_FIELDS = dict(name=dict(type="string", maxLength=120), ingredients=COOKING_ITEMS)
 
 REQUESTS = {
     ("/profiles", "post"): obj(dict(username=S), ["username"]),
@@ -30,11 +35,15 @@ REQUESTS = {
     ("/meals", "post"): WRITE_MEAL,
     ("/meals/{meal_id}", "patch"): EDIT_MEAL,
     ("/meals/{meal_id}/copy", "post"): obj(dict(user_id=I, request_key=UUID, portion_percent=N, weight=N, **TIME), ["user_id", "request_key", "eaten_at", "timezone"]),
+    ("/cooking", "post"): obj(dict(user_id=I, request_key=UUID, **COOKING_FIELDS), ["user_id", "request_key"]),
+    ("/cooking/{draft_id}", "put"): obj(dict(revision=I, **COOKING_FIELDS), ["revision"]),
+    ("/cooking/{draft_id}", "delete"): obj(dict(revision=I), ["revision"]),
+    ("/cooking/{draft_id}/finish", "post"): obj(dict(revision=I), ["revision"]),
     ("/analyses", "post"): obj(dict(user_id=I, text=S, weight=N, source_meal_id=I, use_existing_analysis=dict(type="boolean"), **PHOTO), ["user_id"]),
     ("/analyses/{draft_id}/ingredients", "put"): obj(dict(revision=I,
         items=dict(type="array", minItems=1, maxItems=40, items=obj(dict(index=dict(type="integer", minimum=0), grams=dict(type="number", exclusiveMinimum=0, maximum=20000)), ["index", "grams"]))), ["revision", "items"]),
     ("/analyses/{draft_id}/clarifications", "post"): obj(dict(revision=I, text=S, weight=N), ["revision", "text"]),
-    ("/analyses/{draft_id}/save", "post"): obj(dict(revision=I, replace_meal_id=I, **TIME), ["revision", "eaten_at", "timezone"]),
+    ("/analyses/{draft_id}/save", "post"): obj(dict(revision=I, replace_meal_id=I, portion_percent=dict(type="number", exclusiveMinimum=0, maximum=100), **TIME), ["revision", "eaten_at", "timezone"]),
     ("/suggestions", "post"): obj(dict(user_id=I, request_key=UUID, avoid=dict(type="array", items=S)), ["user_id", "request_key"]),
     ("/suggestions/{recipe_id}/feedback", "put"): obj(dict(user_id=I, action=dict(type="string", enum=["like", "skip", "clear"])), ["user_id", "action"]),
     ("/suggestions/feedback", "delete"): obj(dict(user_id=I), ["user_id"]),
@@ -47,9 +56,14 @@ DESCRIPTIONS = {
     ("/meals", "post"): "Log a meal with an analysis already produced in chat, or explicit manual nutrition totals. Provide structured analysis OR description/totals, and one photo source if available. The server recomputes scores and ingredient totals; it does not call another model. Reuse a request_key only to retry the same submission.",
     ("/meals/{meal_id}", "patch"): "Edit a meal using its current revision. Supply a complete replacement analysis OR description, weight and totals. A manual replacement clears the previous dietary score; historical 1–10 scores remain separate. Optional eating time/photo replace those values.",
     ("/meals/{meal_id}/copy", "post"): "Reuse a past meal for either profile. Supply portion_percent OR weight in grams. Nutrition scales arithmetically, dietary composition score stays fixed, discipline uses the new eating time.",
+    ("/cooking", "get"): "Find this profile's open cooking drafts with ingredient lists and revisions. Use it to resume a conversation or select the dish to update.",
+    ("/cooking", "post"): "Start a cooking draft with the first explicitly reported ingredients, or empty. No nutrition estimate or diary entry is created. Ingredients have name, amount (null if unknown), and unit (g, ml, count, tbsp, etc.; empty if unknown).",
+    ("/cooking/{draft_id}", "put"): "Rename or replace the ingredient list on an open cooking draft. Send the latest revision and the full edited list if changing ingredients. Preserve all unchanged entries. Add and correct multiple ingredients at once. Omit ingredients to rename only. Does not log food.",
+    ("/cooking/{draft_id}", "delete"): "Discard this unsaved cooking draft using its current revision. Do this only when explicitly requested.",
+    ("/cooking/{draft_id}/finish", "post"): "Estimate nutrition for the whole dish after ingredients are collected. Returns the same persisted analysis draft, ready or requiring clarification. This operation never logs food.",
     ("/analyses", "post"): "Start server-side photo/text analysis. This can make a paid model request. Returns a persisted draft with status ready or clarify. Never claim a meal is saved until save succeeds.",
     ("/analyses/{draft_id}/ingredients", "put"): "Change grams or remove items from a ready draft without another model request. Submit the retained original ingredient indices and positive grams. Omitted items are removed. Totals and dietary score are recalculated from unchanged nutrient densities. To edit an existing meal, first create a draft using source_meal_id and use_existing_analysis=true, then review and save it. Add or identify new foods through clarification text.",
-    ("/analyses/{draft_id}/save", "post"): "Save a reviewed ready draft. replace_meal_id updates that original meal only when the draft was created from it; otherwise creates a meal. Repeating a successful save returns the saved meal.",
+    ("/analyses/{draft_id}/save", "post"): "Save a reviewed ready draft. replace_meal_id updates that original meal only when the draft was created from it; otherwise creates a meal. For a cooking draft, portion_percent logs that share of the whole dish for its profile. Omit only if the user ate the whole dish. Repeating a successful save returns the saved meal.",
     ("/summaries", "get"): "Daily or ranged calories, protein/carbs/fat, meal timestamps, personal discipline scores, calorie-weighted daily and whole-period dietary-pattern/historical psoriasis averages with coverage, and logged body weights. Different rubric versions are never combined. Missing scores and zero-calorie meals do not pull averages down. No meals means zero logged intake, not proof of fasting. Dietary scores are app heuristics, not clinical inflammation measurements.",
     ("/logs", "get"): "Paginated creation/update/deletion records since the upgraded backend was installed. Older meal history remains available separately.",
     ("/weights", "get"): "Read body weight in kg; distinguishes it from meal portion weight. Paginated, optionally date-filtered.",
@@ -74,7 +88,7 @@ def build_openapi(app):
                 params.append(dict(name=name, **{"in": "path"}, required=True,
                     schema=I if name in ("meal_id", "profile_id") else S))
             if verb == "get":
-                if short in ("/meals", "/history", "/analyses", "/suggestions", "/weights", "/summaries", "/logs"):
+                if short in ("/meals", "/history", "/analyses", "/suggestions", "/weights", "/summaries", "/logs", "/cooking"):
                     params.append(dict(name="user_id", **{"in": "query"}, required=True, schema=I))
                 if short in ("/history", "/analyses", "/weights", "/logs"):
                     for name in ("offset", "limit"):
@@ -105,7 +119,7 @@ def build_openapi(app):
             if short in ("/profiles", "/meals") and verb == "get":
                 operation["responses"]["200"]["content"]["application/json"]["schema"] = dict(type="array", items={"type": "object", "properties": {}, "additionalProperties": True})
             entry[verb] = operation
-    return dict(openapi="3.1.0", info=dict(title="Everyday Meals household API", version="2.1.0",
+    return dict(openapi="3.1.0", info=dict(title="Everyday Meals household API", version="2.2.0",
         description="Shared API for Android, private GPT Actions and REST-based skills. Household bearer access covers both profiles."),
         servers=[dict(url=os.getenv("PUBLIC_API_URL", "https://calorie-tracker-billowing-rain-2129.fly.dev").rstrip("/"))],
         security=[dict(householdBearer=[])], paths=paths,

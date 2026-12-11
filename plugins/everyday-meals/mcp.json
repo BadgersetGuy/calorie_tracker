@@ -6,7 +6,7 @@
       "url": "https://calorie-tracker-billowing-rain-2129.fly.dev/mcp",
       "extensions": {
         "com.openai": {
-          "auth": {"type": "api_key", "headerScheme": "bearer"}
+          "auth": {"type": "oauth", "client": {"mode": "dcr"}}
         }
       }
     }

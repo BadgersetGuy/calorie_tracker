@@ -2,23 +2,14 @@
 
 REST is the source of truth. Android, Custom GPT Actions and HTTP-capable skills can use
 it directly. The authenticated `/mcp` endpoint is a stateless Streamable HTTP adapter
-over the same 30 operations; it does not create a separate diary. It supports MCP
-2025-03-26, JSON responses, tool discovery/calls and API-key/Bearer authentication.
-The official MCP 2.3.0 client verifies handshake, discovery and a read-only profile call.
+over the same 35 operations. It supports MCP 2025-11-25, 2025-06-18 and
+2025-03-26. ChatGPT in a browser connects via OAuth. Direct clients and the
+Android REST API can still authenticate with a household Bearer token.
 
-The private portable plugin is in `plugins/everyday-meals/`; build its credential-free
-ZIP using `python scripts/package_plugin.py`. Configure API-key authentication with the
-Bearer scheme and the household token in the host's private connection settings.
-The endpoint is `https://calorie-tracker-billowing-rain-2129.fly.dev/mcp`. Downloading a
-package, deploying the adapter or adding a skill does not install a connection into
-ChatGPT. Verify that actual meal tools appear and a profile lookup succeeds before
-claiming chat access. If the host lacks plugin installation/account-save capabilities,
-the connection remains pending; use a supported private-plugin flow or the Custom GPT
-Action setup below.
-
-The current adapter supports API-key/Bearer authentication, not OAuth. A host whose
-custom-MCP form only supports OAuth or No authentication needs an OAuth adapter before
-it can connect; selecting No authentication does not grant private diary access.
+The private portable plugin is in `plugins/everyday-meals/`. Build its
+credential-free ZIP using `python scripts/package_plugin.py`. A successful
+profile lookup verifies account access. Saving the plugin package alone
+doesn't establish the connection.
 
 Use a separate household token, not the Fly deployment credential. Configure the same
 random value (at least 32 characters) as the GitHub repository Actions secret
@@ -36,19 +27,50 @@ analysis with `source_meal_id` and `use_existing_analysis: true`; then review an
 using `replace_meal_id` to update it in place. Older meals without item details need
 analysis first.
 
+## Cooking and Android chat
+
+Open the ChatGPT bubble in Android to type, attach a photo, or select **Start voice**.
+Voice uses the phone's speech recognition and speech playback and resumes listening
+after each reply while the chat screen is foregrounded. The chat is powered by the
+server's OpenAI API key (`MEAL_CHAT_MODEL` defaults to `gpt-4.1-mini`).
+
+Say “I just added 50 g of butter and 150 g of cheese,” then “Actually, make that
+120 g of cheese.” The cooking draft is persisted on the server and can be reopened
+from Android or a connected chat even if the conversation ends. Keep the phone's
+ChatGPT screen open while the microphone is in use.
+
+`GET /cooking?user_id=ID` lists open drafts. `POST /cooking` starts one with a
+UUID request key and an optional first set of ingredients. `PUT /cooking/{draft_id}`
+uses its current revision and the full edited ingredient list. Each ingredient has
+a name, amount (null if unknown), and unit. `POST /cooking/{draft_id}/finish` estimates
+the full dish in that same draft. The normal clarification and save routes then
+apply. Use `portion_percent` to log only the share eaten; finishing alone does not log
+food. `DELETE /cooking/{draft_id}` discards an unsaved draft using its revision.
+Use the normal `GET /analyses/{draft_id}` to read a finished or superseded draft.
+
 ## Connection options
 
-### Same-chat MCP plugin
+### Connect from ChatGPT in a browser
 
-Install/connect the private Everyday Meals plugin using the host's supported plugin
-workflow. Enter the household token through its secure API-key/Bearer connection form,
-never in chat. The plugin contains workflow instructions and all REST-backed tools.
-Only a successful connection and live tool call establish account access. Tool writes
-use the same validation, profile selection, revisions and idempotency as Android.
-For actual photo uploads, the host must provide image bytes or supported attachment
-metadata; the plugin must not fabricate it or claim an absent photo was saved.
+1. Open [ChatGPT Plugins](https://chatgpt.com/plugins). Select **+ → Add custom
+   MCP server**. This option is available in supported Business, Enterprise, or
+   Edu workspaces with permission to create custom MCP connections.
+2. Name it **Everyday Meals**. Use
+   `https://calorie-tracker-billowing-rain-2129.fly.dev/mcp` as the connection
+   URL and **OAuth** with dynamic client registration as authentication. Review
+   the permissions and create the plugin.
+3. Install or connect it. When redirected to the Everyday Meals site,
+   enter the household access code there. ChatGPT receives a scoped, expiring
+   OAuth token. Start a new chat, type `@`, and select **Everyday Meals**.
+4. Ask for the household profiles to verify the connection. When the deployed
+   tools change, select **Refresh** on the custom connection.
+
+The host must provide image bytes or supported attachment metadata to upload a
+photo. Tool writes use the same validation, revisions and idempotency as Android.
 
 ### Private Custom GPT
+
+Use this method only if your ChatGPT account can create or edit GPT Actions.
 
 1. Deploy the backend and set `MOBILE_API_TOKEN`, `HOUSEHOLD_TIMEZONE` and the existing
    production database configuration. Use HTTPS. Set `PUBLIC_API_URL` if the origin is
@@ -92,6 +114,7 @@ Installing these files alone does not connect an ordinary ChatGPT conversation.
 | Targets | Included in profiles and summaries; legacy target route also retained | `PUT /profiles/{id}/targets` |
 | Meals | `GET /meals`, `/history`, `/meals/{id}`, `/meals/{id}/photo` | `POST /meals`, `PATCH /meals/{id}`, `DELETE /meals/{id}` |
 | Reuse | Retrieve original meal | `POST /meals/{id}/copy` |
+| Cooking | `GET /cooking` | `POST /cooking`, `PUT/DELETE /cooking/{draft_id}`, `POST /cooking/{draft_id}/finish` |
 | Server analysis | `GET /analyses`, `/analyses/{id}`, `/analyses/{id}/photo` | `POST /analyses`, `POST /analyses/{id}/clarifications`, `POST /analyses/{id}/save` |
 | Meal ideas | `GET /suggestions` | `POST /suggestions`, `PUT /suggestions/{recipe_id}/feedback`, `DELETE /suggestions/feedback` |
 | Body weight | `GET /weights`, `/weights/{id}` | `POST /weights`, `PUT /weights/{id}`, `DELETE /weights/{id}` |
