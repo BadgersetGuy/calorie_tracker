@@ -61,6 +61,7 @@ class CookingTests(unittest.TestCase):
         self.assertEqual(saved.json["calories"], 32.5)
         self.assertEqual(saved.json["weight"], 50)
         self.assertEqual(self.post(path, data).json["id"], saved.json["id"])
+        self.assertEqual(self.post(path, dict(data, portion_percent=50)).status_code, 409)
         self.assertEqual(Meal.query.count(), 1)
         self.assertEqual(self.open_drafts(self.b), [])
 

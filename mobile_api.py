@@ -472,7 +472,20 @@ def register_mobile_api(app, db, User, Meal):
     def save_analysis(draft_id):
         data = body()
         draft = get_draft(draft_id)
+        context = json.loads(draft.context)
+        cooking = context.get("cooking")
+        plan = None
+        if cooking:
+            if data.get("replace_meal_id"):
+                raise ValueError("A cooking draft creates a new meal")
+            utc, local = timing_input(data)
+            portion = engine.positive(data.get("portion_percent", 100), "Portion percent", False, 100)
+            plan = dict(portion_percent=portion, eaten_at=utc.isoformat(), timezone=str(local.tzinfo))
+        elif "portion_percent" in data:
+            raise ValueError("A portion can only be saved from a cooking draft")
         if draft.saved_meal_id:
+            if cooking and context.get("logged_portion") != plan:
+                return jsonify(error="This dish already logged a different portion or eating time"), 409
             saved_record = db.session.get(Meal, draft.saved_meal_id)
             if not saved_record:
                 return jsonify(error="This saved meal has been deleted"), 410
@@ -482,20 +495,16 @@ def register_mobile_api(app, db, User, Meal):
         result = json.loads(draft.result)
         if result["status"] != "ready":
             raise ValueError("Answer the clarification questions before saving")
-        cooking = json.loads(draft.context).get("cooking")
-        if "portion_percent" in data:
-            if not cooking:
-                raise ValueError("A portion can only be saved from a cooking draft")
-            portion = engine.positive(data["portion_percent"], "Portion percent", False, 100)
-            for ingredient in result["ingredients"]:
-                ingredient["grams"] *= portion / 100
-            result = engine.calculate(result)
-            result["assumptions"].append(f"Logged {portion:g}% of the full dish, with ingredients distributed evenly.")
         if cooking:
-            result["description"] = cooking["name"] if cooking["name"] != "Untitled dish" else result["description"]
+            if portion != 100:
+                for ingredient in result["ingredients"]:
+                    ingredient["grams"] *= portion / 100
+                result = engine.calculate(result)
+                result["assumptions"].append(f"Logged {portion:g}% of the full dish, with ingredients distributed evenly.")
+            if cooking["name"] != "Untitled dish":
+                result["description"] = cooking["name"]
         replace_id = data.get("replace_meal_id")
         if replace_id:
-            context = json.loads(draft.context)
             record = db.session.get(Meal, int(replace_id))
             if not record or record.user_id != draft.user_id or int(replace_id) != int(context.get("source_meal_id") or 0):
                 raise ValueError("This analysis cannot replace that meal")
@@ -506,7 +515,8 @@ def register_mobile_api(app, db, User, Meal):
             else:
                 local = None
         else:
-            utc, local = timing_input(data)
+            if not cooking:
+                utc, local = timing_input(data)
             record = Meal(user_id=draft.user_id, date=utc)
         record.description = result["description"]
         record.weight = result["weight"]
@@ -517,8 +527,11 @@ def register_mobile_api(app, db, User, Meal):
         db.session.flush()
         if local is not None:
             store_timing(record, local)
+        changes = dict(saved_meal_id=record.id)
+        if cooking:
+            changes["context"] = json.dumps(dict(context, logged_portion=plan))
         claimed = db.session.execute(update(Draft).where(Draft.id == draft.id,
-            Draft.revision == int(data["revision"]), Draft.saved_meal_id.is_(None)).values(saved_meal_id=record.id))
+            Draft.revision == int(data["revision"]), Draft.saved_meal_id.is_(None)).values(**changes))
         if claimed.rowcount != 1:
             db.session.rollback()
             return jsonify(error="Already saved or changed; refresh the analysis."), 409
