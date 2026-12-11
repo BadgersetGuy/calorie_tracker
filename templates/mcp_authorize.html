@@ -10,6 +10,7 @@
     <h1>Connect Everyday Meals to ChatGPT</h1>
     <p>ChatGPT will be able to read and update meals, targets, and weights for both household profiles.</p>
     {% if problem %}<p role="alert">{{ problem }}</p>{% endif %}
+    {% if proof %}
     <form method="post">
       <input type="hidden" name="proof" value="{{ proof }}">
       <p><label for="household-token">Household access code</label>
@@ -17,6 +18,7 @@
       <button type="submit" name="decision" value="allow">Connect</button>
       <button type="submit" name="decision" value="deny">Cancel</button>
     </form>
+    {% endif %}
   </main>
 </body>
 </html>

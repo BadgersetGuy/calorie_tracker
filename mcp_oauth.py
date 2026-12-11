@@ -138,8 +138,16 @@ def register_mcp_oauth(app, db):
         response.status_code = 201
         return private(response)
 
-    def consent_page(proof, problem="", status=200):
-        return private(render_template("mcp_authorize.html", proof=proof, problem=problem), status)
+    def consent_page(proof, callback=None, problem="", status=200):
+        response = private(render_template("mcp_authorize.html", proof=proof, problem=problem), status)
+        if callback and CALLBACK.fullmatch(callback):
+            # Chromium checks the 303 destination against the original form policy.
+            response.headers["Content-Security-Policy"] = response.headers["Content-Security-Policy"].replace(
+                "form-action 'self'", "form-action 'self' " + callback)
+        return response
+
+    def stale_consent():
+        return consent_page(None, problem="This connection request has ended. Return to ChatGPT and choose Connect again.", status=400)
 
     @app.route("/mcp/oauth/authorize", methods=["GET", "POST"])
     def mcp_oauth_authorize():
@@ -163,7 +171,7 @@ def register_mcp_oauth(app, db):
             nonce = secrets.token_urlsafe(24)
             proof = serializer("consent").dumps(dict(nonce=nonce, state=state, redirect_uri=callback,
                 client_id=args["client_id"], code_challenge=args["code_challenge"], resource=resource()))
-            response = consent_page(proof)
+            response = consent_page(proof, callback)
             response.set_cookie(COOKIE, nonce, max_age=CONSENT_AGE, path="/", secure=True, httponly=True, samesite="Strict")
             return response
 
@@ -173,20 +181,20 @@ def register_mcp_oauth(app, db):
         try:
             pending = serializer("consent").loads(proof, max_age=CONSENT_AGE)
         except BadData:
-            return error("invalid_request")
+            return stale_consent()
         if not hmac.compare_digest(pending["nonce"], request.cookies.get(COOKIE, "")) or pending["resource"] != resource():
-            return error("invalid_request")
+            return stale_consent()
         code = request.form.get("household_token", "")
         if request.form.get("decision") == "deny":
             result = dict(error="access_denied")
         elif hmac.compare_digest(code.encode("utf-8"), os.environ["MOBILE_API_TOKEN"].encode("utf-8")):
             # One approval per consent form. The issued code has a separate replay check.
             if not consume(pending.pop("nonce"), CONSENT_AGE):
-                return error("invalid_request")
+                return stale_consent()
             pending["nonce"] = secrets.token_urlsafe(24)
             result = dict(code=serializer("code").dumps(pending))
         else:
-            return consent_page(proof, "That household code didn't match.", 401)
+            return consent_page(proof, pending["redirect_uri"], "That household code didn't match.", 401)
         if pending["state"]:
             result["state"] = pending["state"]
         response = private(redirect(pending["redirect_uri"] + "?" + urlencode(result), code=303))
