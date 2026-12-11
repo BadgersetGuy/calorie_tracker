@@ -253,8 +253,8 @@ class MobileTests(unittest.TestCase):
         init = self.rpc("initialize", dict(protocolVersion="2025-03-26"))
         self.assertEqual(init.json["result"]["protocolVersion"], "2025-03-26")
         tools = self.rpc("tools/list").json["result"]["tools"]
-        self.assertEqual(len(tools), 30)
-        self.assertEqual(len({t["name"] for t in tools}), 30)
+        self.assertEqual(len(tools), 35)
+        self.assertEqual(len({t["name"] for t in tools}), len(tools))
         self.assertNotIn('"$ref"', __import__('json').dumps(tools))
         response = self.rpc("tools/call", dict(name="mobile_profiles", arguments={}))
         payload = __import__('json').loads(response.json["result"]["content"][0]["text"])

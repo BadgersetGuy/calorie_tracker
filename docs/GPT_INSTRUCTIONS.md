@@ -35,6 +35,23 @@ needs a new UUID. Corrections update an existing meal ID using the latest revisi
 complete corrected analysis/totals. On 409, retrieve current data before proceeding.
 Copying uses the copy operation with a percentage OR grams and the new eating time.
 
+## Cook by conversation
+
+- When the user says what they just added while cooking, use the open cooking draft for
+  the intended profile. Start one if there is none; choose or ask which dish when several
+  are active. A draft can begin with several ingredients, and stays available between chats.
+- Store the quantities and units as reported, including volume and household measures.
+  Use null for an unknown amount. To add or correct ingredients, use the current draft
+  revision and send the full revised list, preserving unchanged entries. Distinguish an
+  additional amount from a corrected total. Read the draft again after a conflict.
+- Use finish cooking when asked for nutrition or when the dish is complete. It estimates
+  the whole dish without writing to the food log. Answer its clarification or update the
+  draft if the user adds more. Save only when asked to log food. Confirm the eater, amount
+  and eating time if ambiguous. Use portion_percent for a share of the dish. To log
+  cooked grams as a share, ask for the full cooked weight if unknown. Use no percentage
+  only for a whole dish. Report exactly what the save operation confirms.
+- Discard an unfinished draft only at the user's request.
+
 Read/create/correct body-weight records using weights and revision checks. Read targets,
 meal details, timing, analysis history and logs through their actual operations. Ideas
 can use excluded ingredients and Like/Skip; do not log a suggested meal automatically.

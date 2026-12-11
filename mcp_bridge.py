@@ -19,9 +19,14 @@ not a request to save. Use current revisions and UUID request keys; report a wri
 after a successful API response. Dietary-pattern and personal discipline scores are app
 heuristics, not measurements of inflammation. Read the latest meal before correcting
 it. Prefer summary lists and sized photos; request full details only when needed.
+When someone says what they just added while cooking, find or start a cooking draft.
+Keep collecting multiple ingredients per turn without logging them as meals. Preserve
+unchanged entries when correcting or replacing the ingredient list. Finish only when
+asked for the dish estimate or the dish is complete. Log only when requested, asking
+whose portion, how much they ate, and when if unclear.
 """
 
-def register_mcp(app):
+def build_tools(app):
     spec = build_openapi(app)
 
     def resolved(value):
@@ -54,6 +59,30 @@ def register_mcp(app):
                     idempotentHint=method == "get", openWorldHint=False)))
             operations[name] = (method, path, schema)
 
+    return tools, operations
+
+
+def dispatch_tool(app, operation, arguments, authorization, client="mcp"):
+    verb, path, schema = operation
+    validate(arguments, schema)
+    for name, value in arguments.get("path", {}).items():
+        value = str(value)
+        if "/" in value or "\\" in value or value in (".", ".."):
+            raise ValueError("Invalid resource ID")
+        path = path.replace("{" + name + "}", quote(value, safe=""))
+    query = dict(arguments.get("query", {}))
+    if path.endswith("/photo") and "/meals/" in path:
+        query.setdefault("size", "preview")
+    query = {k: str(v).lower() if isinstance(v, bool) else v for k, v in query.items()}
+    # Use the same authenticated routes with an isolated request and DB session.
+    with app.app_context():
+        return app.test_client().open(path, method=verb.upper(), query_string=query,
+            json=arguments.get("body"), headers={"Authorization": authorization, "X-Meal-Client": client})
+
+
+def register_mcp(app):
+    tools, operations = build_tools(app)
+
     def error(identifier, code, message):
         return dict(jsonrpc="2.0", id=identifier, error=dict(code=code, message=message))
 
@@ -73,19 +102,11 @@ def register_mcp(app):
             result = {{"resources/list": "resources", "resources/templates/list": "resourceTemplates", "prompts/list": "prompts"}[method]: []}
         elif method == "tools/call":
             if params.get("name") not in operations: return error(identifier, -32602, "Unknown meal diary tool")
-            verb, path, schema = operations[params["name"]]
-            arguments = params.get("arguments", {})
-            try: validate(arguments, schema)
-            except ValidationError: return error(identifier, -32602, "Arguments do not match this tool's schema")
-            for name, value in arguments.get("path", {}).items():
-                path = path.replace("{" + name + "}", quote(str(value), safe=""))
-            query = dict(arguments.get("query", {}))
-            if path.endswith("/photo") and "/meals/" in path: query.setdefault("size", "preview")
-            query = {k: str(v).lower() if isinstance(v, bool) else v for k, v in query.items()}
-            # Dispatch the same routes/middleware locally; there is no arbitrary URL
-            # fetcher and no extra network round trip or second source of truth.
-            response = app.test_client().open(path, method=verb.upper(), query_string=query,
-                json=arguments.get("body"), headers={"Authorization": request.headers.get("Authorization", ""), "X-Meal-Client": "mcp"})
+            try:
+                response = dispatch_tool(app, operations[params["name"]], params.get("arguments", {}),
+                    request.headers.get("Authorization", ""))
+            except (ValidationError, ValueError):
+                return error(identifier, -32602, "Arguments do not match this tool's schema")
             if response.status_code < 400 and response.mimetype == "image/jpeg":
                 content = [dict(type="image", mimeType="image/jpeg", data=base64.b64encode(response.data).decode())]
             else:

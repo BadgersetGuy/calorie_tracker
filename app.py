@@ -462,5 +462,8 @@ MobileMealDetails = register_mobile_api(app, db, User, Meal)
 from mcp_bridge import register_mcp
 register_mcp(app)
 
+from assistant_api import register_assistant
+register_assistant(app)
+
 if __name__ == '__main__':
     app.run(host='0.0.0.0', port=int(os.environ.get('PORT', 8080)))

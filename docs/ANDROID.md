@@ -12,6 +12,13 @@ build and reinstalling. Server-saved meals remain.
 
 ## What is implemented
 
+Version 2.1.0 adds a ChatGPT bubble and **Chat or add ingredients while cooking** in
+Add meal. Type or tap **Start voice** once for a hands-free conversation while the
+app is foregrounded. New ingredients and corrections update the selected profile's
+server-side cooking draft. The whole-dish estimate stays out of the diary until you
+ask to log food. You can log a fraction of what you made and specify who ate it and
+when. This requires the updated backend with its OpenAI key configured.
+
 To backfill a forgotten meal, open **Add meal**, tap the date under **Eating time**,
 choose the previous day and set the actual time eaten. The saved meal and its timing
 score belong to that eating date. Open **History → By date** to find it. The date/time

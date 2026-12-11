@@ -26,7 +26,10 @@ async def check(origin, token):
             async with ClientSession(read, write, read_timeout_seconds=45) as session:
                 init = await session.initialize()
                 discovered = await session.list_tools()
-                if len(discovered.tools) != 30: raise RuntimeError("Unexpected diary tool count")
+                required = {"mobile_profiles", "mobile_summaries", "mobile_list_cooking",
+                    "mobile_start_cooking", "mobile_update_cooking", "mobile_finish_cooking"}
+                if not required.issubset({tool.name for tool in discovered.tools}):
+                    raise RuntimeError("Expected diary and cooking tools were not discovered")
                 response = await session.call_tool("mobile_profiles", {})
                 payload = json.loads(response.content[0].text)
                 if response.is_error or payload.get("status") != 200:

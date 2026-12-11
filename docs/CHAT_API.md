@@ -2,7 +2,7 @@
 
 REST is the source of truth. Android, Custom GPT Actions and HTTP-capable skills can use
 it directly. The authenticated `/mcp` endpoint is a stateless Streamable HTTP adapter
-over the same 30 operations; it does not create a separate diary. It supports MCP
+over the same 35 operations; it does not create a separate diary. It supports MCP
 2025-03-26, JSON responses, tool discovery/calls and API-key/Bearer authentication.
 The official MCP 2.3.0 client verifies handshake, discovery and a read-only profile call.
 
@@ -35,6 +35,27 @@ can be introduced through clarification text. For an existing meal, first POST a
 analysis with `source_meal_id` and `use_existing_analysis: true`; then review and save
 using `replace_meal_id` to update it in place. Older meals without item details need
 analysis first.
+
+## Cooking and Android chat
+
+Open the ChatGPT bubble in Android to type, attach a photo, or select **Start voice**.
+Voice uses the phone's speech recognition and speech playback and resumes listening
+after each reply while the chat screen is foregrounded. The chat is powered by the
+server's OpenAI API key (`MEAL_CHAT_MODEL` defaults to `gpt-4.1-mini`).
+
+Say “I just added 50 g of butter and 150 g of cheese,” then “Actually, make that
+120 g of cheese.” The cooking draft is persisted on the server and can be reopened
+from Android or a connected chat even if the conversation ends. Keep the phone's
+ChatGPT screen open while the microphone is in use.
+
+`GET /cooking?user_id=ID` lists open drafts. `POST /cooking` starts one with a
+UUID request key and an optional first set of ingredients. `PUT /cooking/{draft_id}`
+uses its current revision and the full edited ingredient list. Each ingredient has
+a name, amount (null if unknown), and unit. `POST /cooking/{draft_id}/finish` estimates
+the full dish in that same draft. The normal clarification and save routes then
+apply. Use `portion_percent` to log only the share eaten; finishing alone does not log
+food. `DELETE /cooking/{draft_id}` discards an unsaved draft using its revision.
+Use the normal `GET /analyses/{draft_id}` to read a finished or superseded draft.
 
 ## Connection options
 
@@ -92,6 +113,7 @@ Installing these files alone does not connect an ordinary ChatGPT conversation.
 | Targets | Included in profiles and summaries; legacy target route also retained | `PUT /profiles/{id}/targets` |
 | Meals | `GET /meals`, `/history`, `/meals/{id}`, `/meals/{id}/photo` | `POST /meals`, `PATCH /meals/{id}`, `DELETE /meals/{id}` |
 | Reuse | Retrieve original meal | `POST /meals/{id}/copy` |
+| Cooking | `GET /cooking` | `POST /cooking`, `PUT/DELETE /cooking/{draft_id}`, `POST /cooking/{draft_id}/finish` |
 | Server analysis | `GET /analyses`, `/analyses/{id}`, `/analyses/{id}/photo` | `POST /analyses`, `POST /analyses/{id}/clarifications`, `POST /analyses/{id}/save` |
 | Meal ideas | `GET /suggestions` | `POST /suggestions`, `PUT /suggestions/{recipe_id}/feedback`, `DELETE /suggestions/feedback` |
 | Body weight | `GET /weights`, `/weights/{id}` | `POST /weights`, `PUT /weights/{id}`, `DELETE /weights/{id}` |

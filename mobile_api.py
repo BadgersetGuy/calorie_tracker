@@ -31,6 +31,10 @@ def register_mobile_api(app, db, User, Meal):
         created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
         saved_meal_id = db.Column(db.Integer)
 
+    class Cooking(db.Model):
+        __tablename__ = "mobile_cooking_draft"
+        draft_id = db.Column(db.String(36), db.ForeignKey("mobile_analysis_draft.id"), primary_key=True)
+
     class Details(db.Model):
         __tablename__ = "mobile_meal_details"
         meal_id = db.Column(db.Integer, db.ForeignKey("meal.id"), primary_key=True)
@@ -66,7 +70,7 @@ def register_mobile_api(app, db, User, Meal):
     with app.app_context():
         # Only create these additive tables. Do not alter live tables or overwrite old scores.
         db.metadata.create_all(db.engine, tables=[Draft.__table__, Details.__table__, CachedAnalysis.__table__,
-            Timing.__table__, SuggestionBatch.__table__, SuggestionFeedback.__table__])
+            Timing.__table__, SuggestionBatch.__table__, SuggestionFeedback.__table__, Cooking.__table__])
 
     api = Blueprint("mobile", __name__, url_prefix="/api/v2")
 
@@ -78,7 +82,7 @@ def register_mobile_api(app, db, User, Meal):
             return None
         token = os.getenv("MOBILE_API_TOKEN", "")
         if not token:
-            if request.path.startswith("/api/v2") or request.path == "/mcp":
+            if request.path.startswith("/api/v2") or request.path in ("/mcp", "/assistant"):
                 return jsonify(error="Android access is not configured on the server"), 503
             return None
         provided = request.headers.get("Authorization", "")
@@ -206,8 +210,12 @@ def register_mobile_api(app, db, User, Meal):
             analysis=detail.analysis if detail else None), record.image_data)
 
     def draft_data(draft):
-        return dict(id=draft.id, user_id=draft.user_id, revision=draft.revision,
+        data = dict(id=draft.id, user_id=draft.user_id, revision=draft.revision,
                     result=json.loads(draft.result), saved_meal_id=draft.saved_meal_id)
+        cooking = json.loads(draft.context).get("cooking")
+        if cooking is not None:
+            data["cooking"] = cooking
+        return data
 
     def get_draft(draft_id):
         draft = db.session.get(Draft, draft_id)
@@ -384,6 +392,8 @@ def register_mobile_api(app, db, User, Meal):
             raise ValueError("Enter a clarification")
         context = json.loads(draft.context)
         previous = json.loads(draft.result)
+        if previous["status"] in ("collecting", "discarded"):
+            raise ValueError("Finish the cooking draft before answering analysis questions")
         if len(context["conversation"]) >= 30:
             raise ValueError("Please start a new analysis")
         context["conversation"].append(dict(questions=previous.get("questions", []), answer=message))
@@ -472,6 +482,17 @@ def register_mobile_api(app, db, User, Meal):
         result = json.loads(draft.result)
         if result["status"] != "ready":
             raise ValueError("Answer the clarification questions before saving")
+        cooking = json.loads(draft.context).get("cooking")
+        if "portion_percent" in data:
+            if not cooking:
+                raise ValueError("A portion can only be saved from a cooking draft")
+            portion = engine.positive(data["portion_percent"], "Portion percent", False, 100)
+            for ingredient in result["ingredients"]:
+                ingredient["grams"] *= portion / 100
+            result = engine.calculate(result)
+            result["assumptions"].append(f"Logged {portion:g}% of the full dish, with ingredients distributed evenly.")
+        if cooking:
+            result["description"] = cooking["name"] if cooking["name"] != "Untitled dish" else result["description"]
         replace_id = data.get("replace_meal_id")
         if replace_id:
             context = json.loads(draft.context)
@@ -635,6 +656,8 @@ def register_mobile_api(app, db, User, Meal):
         db.session.commit()
         return jsonify(success=True)
 
+    from cooking_api import register_cooking_routes
+    register_cooking_routes(api, db, Draft, Cooking, body, user, text, draft_data, perform)
     from records_api import register_record_routes
     with app.app_context():
         register_record_routes(api, db, User, Meal, Details, Draft, Timing,

@@ -68,17 +68,26 @@ fun MealApp(vm: MealViewModel = viewModel()) {
     var showWeights by remember { mutableStateOf(false) }
     Scaffold(
         topBar = {
-            if (vm.connected) TopAppBar(title = { Text("Everyday Meals", fontWeight = FontWeight.SemiBold) }, actions = {
+            if (vm.connected && vm.tab == 5) TopAppBar(
+                title = { Text("ChatGPT · ${vm.currentProfile?.optString("username").orEmpty()}") },
+                navigationIcon = {
+                    IconButton(onClick = vm::closeChat, enabled = !vm.busy) {
+                        Icon(Icons.Outlined.ArrowBack, "Back")
+                    }
+                }
+            )
+            else if (vm.connected) TopAppBar(title = { Text("Everyday Meals", fontWeight = FontWeight.SemiBold) }, actions = {
                 TextButton(onClick = { showProfiles = true }, enabled = !vm.busy) {
                     Icon(Icons.Outlined.PersonOutline, null); Spacer(Modifier.width(4.dp))
                     Text(vm.currentProfile?.optString("username") ?: "Profiles")
                 }
+                IconButton(onClick = vm::openChat, enabled = !vm.busy && vm.profileId > 0) { Icon(Icons.Outlined.ChatBubbleOutline, "Chat with ChatGPT") }
                 IconButton(onClick = { showWeights = true; vm.refreshWeights() }, enabled = !vm.busy) { Icon(Icons.Outlined.MonitorWeight, "Body weight history") }
                 IconButton(onClick = { showSettings = true }, enabled = !vm.busy) { Icon(Icons.Outlined.Settings, "Settings") }
             })
         },
         bottomBar = {
-            if (vm.connected) NavigationBar {
+            if (vm.connected && vm.tab != 5) NavigationBar {
                 listOf("Today" to Icons.Outlined.Today, "Add meal" to Icons.Outlined.AddCircleOutline, "History" to Icons.Outlined.History, "Ideas" to Icons.Outlined.Lightbulb, "Trends" to Icons.Outlined.ShowChart).forEachIndexed { index, pair ->
                     NavigationBarItem(selected = vm.tab == index, onClick = { vm.navigate(index) }, enabled = !vm.busy,
                         icon = { Icon(pair.second, pair.first) }, label = { Text(pair.first) })
@@ -102,6 +111,7 @@ fun MealApp(vm: MealViewModel = viewModel()) {
                 EmptyState("Make room for both of you", "Create a profile for each person to keep meals and targets separate.", "Create profile") { showProfiles = true }
             } else when (vm.tab) {
                 1 -> AddMeal(vm)
+                5 -> ChatScreen(vm)
                 4 -> TrendsScreen(vm)
                 3 -> MealIdeas(vm)
                 else -> MealList(vm, onTargets = { showTargets = true })
@@ -276,6 +286,13 @@ fun AddMeal(vm: MealViewModel) {
             Text("Discipline: 10 through 18:00, then −1 per started 30 minutes, minimum 0. Your personal timing goal.", style = MaterialTheme.typography.bodySmall)
         }
         if (vm.draft == null) {
+            item {
+                OutlinedButton(onClick = vm::openChat, Modifier.fillMaxWidth(), enabled = !vm.busy) {
+                    Icon(Icons.Outlined.ChatBubbleOutline, null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Chat or add ingredients while cooking")
+                }
+            }
             item { Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Button(onClick = {
                     runCatching {

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Everyday Meals household API",
-    "version": "2.1.0",
+    "version": "2.2.0",
     "description": "Shared API for Android, private GPT Actions and REST-based skills. Household bearer access covers both profiles."
   },
   "servers": [
@@ -1100,7 +1100,7 @@
       "post": {
         "operationId": "mobile_save_analysis",
         "summary": "Save analysis",
-        "description": "Save a reviewed ready draft. replace_meal_id updates that original meal only when the draft was created from it; otherwise creates a meal. Repeating a successful save returns the saved meal.",
+        "description": "Save a reviewed ready draft. replace_meal_id updates that original meal only when the draft was created from it; otherwise creates a meal. For a cooking draft, portion_percent logs that share of the whole dish for its profile. Omit only if the user ate the whole dish. Repeating a successful save returns the saved meal.",
         "responses": {
           "200": {
             "description": "Successful JSON response",
@@ -1158,6 +1158,11 @@
                   },
                   "replace_meal_id": {
                     "type": "integer"
+                  },
+                  "portion_percent": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "maximum": 100
                   },
                   "eaten_at": {
                     "type": "string",
@@ -1482,6 +1487,349 @@
                 },
                 "required": [
                   "user_id"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/cooking": {
+      "get": {
+        "operationId": "mobile_list_cooking",
+        "summary": "List cooking",
+        "description": "Find this profile's open cooking drafts with ingredient lists and revisions. Use it to resume a conversation or select the dish to update.",
+        "responses": {
+          "200": {
+            "description": "Successful JSON response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {},
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "401": {
+            "description": "Missing/invalid household token"
+          },
+          "409": {
+            "description": "Revision or idempotency conflict"
+          }
+        },
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ]
+      },
+      "post": {
+        "operationId": "mobile_start_cooking",
+        "summary": "Start cooking",
+        "description": "Start a cooking draft with the first explicitly reported ingredients, or empty. No nutrition estimate or diary entry is created. Ingredients have name, amount (null if unknown), and unit (g, ml, count, tbsp, etc.; empty if unknown).",
+        "responses": {
+          "200": {
+            "description": "Successful JSON response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {},
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "401": {
+            "description": "Missing/invalid household token"
+          },
+          "409": {
+            "description": "Revision or idempotency conflict"
+          },
+          "201": {
+            "description": "Created successfully"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "user_id": {
+                    "type": "integer"
+                  },
+                  "request_key": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "name": {
+                    "type": "string",
+                    "maxLength": 120
+                  },
+                  "ingredients": {
+                    "type": "array",
+                    "maxItems": 40,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "maxLength": 120
+                        },
+                        "amount": {
+                          "type": [
+                            "number",
+                            "null"
+                          ],
+                          "exclusiveMinimum": 0,
+                          "maximum": 20000
+                        },
+                        "unit": {
+                          "type": "string",
+                          "maxLength": 32
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "amount",
+                        "unit"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": [
+                  "user_id",
+                  "request_key"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/cooking/{draft_id}": {
+      "put": {
+        "operationId": "mobile_update_cooking",
+        "summary": "Update cooking",
+        "description": "Rename or replace the ingredient list on an open cooking draft. Send the latest revision and the full edited list if changing ingredients. Preserve all unchanged entries. Add and correct multiple ingredients at once. Omit ingredients to rename only. Does not log food.",
+        "responses": {
+          "200": {
+            "description": "Successful JSON response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {},
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "401": {
+            "description": "Missing/invalid household token"
+          },
+          "409": {
+            "description": "Revision or idempotency conflict"
+          }
+        },
+        "parameters": [
+          {
+            "name": "draft_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "revision": {
+                    "type": "integer"
+                  },
+                  "name": {
+                    "type": "string",
+                    "maxLength": 120
+                  },
+                  "ingredients": {
+                    "type": "array",
+                    "maxItems": 40,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "maxLength": 120
+                        },
+                        "amount": {
+                          "type": [
+                            "number",
+                            "null"
+                          ],
+                          "exclusiveMinimum": 0,
+                          "maximum": 20000
+                        },
+                        "unit": {
+                          "type": "string",
+                          "maxLength": 32
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "amount",
+                        "unit"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": [
+                  "revision"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "mobile_discard_cooking",
+        "summary": "Discard cooking",
+        "description": "Discard this unsaved cooking draft using its current revision. Do this only when explicitly requested.",
+        "responses": {
+          "200": {
+            "description": "Successful JSON response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {},
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "401": {
+            "description": "Missing/invalid household token"
+          },
+          "409": {
+            "description": "Revision or idempotency conflict"
+          }
+        },
+        "parameters": [
+          {
+            "name": "draft_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "revision": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "revision"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/cooking/{draft_id}/finish": {
+      "post": {
+        "operationId": "mobile_finish_cooking",
+        "summary": "Finish cooking",
+        "description": "Estimate nutrition for the whole dish after ingredients are collected. Returns the same persisted analysis draft, ready or requiring clarification. This operation never logs food.",
+        "responses": {
+          "200": {
+            "description": "Successful JSON response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {},
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "401": {
+            "description": "Missing/invalid household token"
+          },
+          "409": {
+            "description": "Revision or idempotency conflict"
+          },
+          "201": {
+            "description": "Created successfully"
+          }
+        },
+        "parameters": [
+          {
+            "name": "draft_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "revision": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "revision"
                 ],
                 "additionalProperties": false
               }

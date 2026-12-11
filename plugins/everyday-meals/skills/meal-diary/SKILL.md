@@ -46,6 +46,23 @@ image bytes into chat. Never fabricate base64, file IDs or download links. If at
 bytes/references are unavailable in the current host, explain that limitation before
 claiming a photo was stored. Verify has_photo in the saved response.
 
+## Cook by conversation
+
+- When the user says what they just added while cooking, use the open cooking draft for
+  the intended profile. Start one if there is none; choose or ask which dish when several
+  are active. A draft can begin with several ingredients, and stays available between chats.
+- Store the quantities and units as reported, including volume and household measures.
+  Use null for an unknown amount. To add or correct ingredients, use the current draft
+  revision and send the full revised list, preserving unchanged entries. Distinguish an
+  additional amount from a corrected total. Read the draft again after a conflict.
+- Use finish cooking when asked for nutrition or when the dish is complete. It estimates
+  the whole dish without writing to the food log. Answer its clarification or update the
+  draft if the user adds more. Save only when asked to log food. Confirm the eater, amount
+  and eating time if ambiguous. Use portion_percent for a share of the dish. To log
+  cooked grams as a share, ask for the full cooked weight if unknown. Use no percentage
+  only for a whole dish. Report exactly what the save operation confirms.
+- Discard an unfinished draft only at the user's request.
+
 ## Correct and reuse
 
 - For grams/removals in an already analysed meal, create a draft using source_meal_id
