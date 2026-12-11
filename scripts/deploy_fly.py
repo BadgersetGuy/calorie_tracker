@@ -18,6 +18,14 @@ APP = "calorie-tracker-billowing-rain-2129"
 ORIGIN = "https://" + APP + ".fly.dev"
 ROOT = Path(__file__).resolve().parents[1]
 
+def deployment_token(value):
+    token = value.strip().removeprefix("FLY_API_TOKEN=").strip()
+    if len(token) >= 2 and token[0] == token[-1] and token[0] in ("'", '"'):
+        token = token[1:-1]
+    if token.startswith("fm2_"):
+        return "FlyV1 " + token
+    return token
+
 def run(args, *, stdin=None, timeout=1800):
     result = subprocess.run(["flyctl", *args, "--app", APP], input=stdin, text=True,
         capture_output=True, timeout=timeout, cwd=ROOT)
@@ -26,6 +34,12 @@ def run(args, *, stdin=None, timeout=1800):
         error = result.stderr
         for name in ("FLY_API_TOKEN", "MOBILE_API_TOKEN"):
             if os.getenv(name): error = error.replace(os.environ[name], "[redacted]")
+        if args[:2] == ["machine", "list"] and "token" in error.lower():
+            if os.environ.get("FLY_API_TOKEN", "").startswith("FlyV1 fm2_"):
+                hint = "The credential has the expected Fly deploy-token prefix."
+            else:
+                hint = "The credential does not have the prefix of a current Fly app deploy token."
+            error = error.rstrip() + "\n" + hint
         raise RuntimeError("Fly command failed: " + " ".join(args[:2]) + "; " + error[-1200:])
     return result.stdout
 
@@ -167,13 +181,13 @@ def wait_for_release(machine_id, volume, sha):
     raise RuntimeError("Public health did not confirm the deployed revision")
 
 def main():
-    fly_token = os.getenv("FLY_API_TOKEN", "").strip()
+    fly_token = deployment_token(os.getenv("FLY_API_TOKEN", ""))
     if not fly_token: raise RuntimeError("FLY_API_TOKEN is required")
     os.environ["FLY_API_TOKEN"] = fly_token
     household_token = os.getenv("MOBILE_API_TOKEN", "").strip()
     if len(household_token) < 32:
         raise RuntimeError("Add a separate MOBILE_API_TOKEN repository Actions secret with at least 32 random characters")
-    if household_token == fly_token:
+    if deployment_token(household_token) == fly_token:
         raise RuntimeError("MOBILE_API_TOKEN must differ from the Fly deployment credential")
     sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     machine, volume = primary(machines())

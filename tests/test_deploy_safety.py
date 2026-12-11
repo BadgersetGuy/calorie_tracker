@@ -18,6 +18,20 @@ from scripts import keep_fly_warm
 
 
 class DeploymentSafetyTests(unittest.TestCase):
+    def test_deploy_token_accepts_common_copy_formats(self):
+        token = "FlyV1 fm2_example"
+        for value in (token, "fm2_example", f'"{token}"', f"FLY_API_TOKEN='{token}'\n"):
+            self.assertEqual(deploy_fly.deployment_token(value), token)
+        self.assertEqual(deploy_fly.deployment_token("other-format"), "other-format")
+
+    def test_machine_auth_failure_reports_only_format_and_redacts_value(self):
+        for value, hint in (("FlyV1 fm2_example", "has the expected"), ("example-secret", "does not have")):
+            result = subprocess.CompletedProcess([], 1, stderr=f"token validation error for {value}")
+            with patch.dict(os.environ, FLY_API_TOKEN=value), patch.object(subprocess, "run", return_value=result):
+                with self.assertRaisesRegex(RuntimeError, hint) as caught:
+                    deploy_fly.machines()
+                self.assertNotIn(value, str(caught.exception))
+
     def test_rollout_waits_for_transitions_and_starts_stopped_replacement(self):
         machine = dict(id="same", config=dict(mounts=[dict(path="/data", volume="volume")]))
         states = [dict(machine, state=state) for state in ("stopping", "stopped", "starting", "started")]
